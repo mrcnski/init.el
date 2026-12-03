@@ -31,6 +31,7 @@
          :map agent-shell-ui-mode-map
          ;; Matches the claude and codex CLIs.
          ("M-<return>" . newline)
+         ("s-<return>" . agent-shell-submit)
          )
 
   :config
