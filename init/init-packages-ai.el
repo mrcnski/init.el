@@ -27,6 +27,8 @@
          :map agent-shell-mode-map
          ("M-{" . comint-previous-prompt)
          ("M-}" . comint-next-prompt)
+         ;; Replaces `comint-show-maximum-output'.
+         ("C-c C-e" . my-agent-shell-open-last-answer-in-browser)
 
          :map agent-shell-ui-mode-map
          ;; Matches the claude and codex CLIs.
@@ -107,6 +109,55 @@ Delegate to the default filter when DELETE is non-nil."
       (funcall orig-fun)))
   (advice-add 'copy-as-format--extract-text
               :around #'my-copy-as-format-agent-shell-markdown)
+
+  (defun my-agent-shell-last-answer-markdown ()
+    "Return the agent's messages from the last output as markdown.
+
+Tool calls and thoughts are left out."
+    (let ((process (or (get-buffer-process (current-buffer))
+                       (user-error "No agent running")))
+          (parts nil))
+      (save-mark-and-excursion
+        ;; `shell-maker-mark-output' only picks the last output from the
+        ;; latest prompt.
+        (goto-char (process-mark process))
+        (shell-maker-mark-output)
+        (let ((pos (region-beginning))
+              (end (region-end)))
+          (while (< pos end)
+            (let ((state (get-text-property pos 'agent-shell-ui-state))
+                  (next (next-single-property-change
+                         pos 'agent-shell-ui-state nil end)))
+              (when (string-suffix-p "agent_message_chunk"
+                                     (or (map-elt state :qualified-id) ""))
+                (push (string-trim (agent-shell-markdown-reconstruct pos next))
+                      parts))
+              (setq pos next)))))
+      (if-let* ((parts (seq-remove #'string-empty-p parts)))
+          (string-join (nreverse parts) "\n\n")
+        (user-error "No answer in the last output"))))
+
+  (defun my-agent-shell-open-last-answer-in-browser ()
+    "Render the agent's last answer as HTML and open it in Firefox.
+
+Uses markdown-mode's export, so the page gets the same stylesheet and
+file links as a markdown preview.  File paths resolve against the
+shell's directory."
+    (interactive)
+    (unless (derived-mode-p 'agent-shell-mode)
+      (user-error "Not in a shell"))
+    (require 'markdown-mode)
+    (let ((markdown (my-agent-shell-last-answer-markdown))
+          (title (buffer-name))
+          (file (make-temp-file "agent-shell-answer-" nil ".html"))
+          (output (generate-new-buffer-name " *agent-shell-answer-html*")))
+      (with-temp-buffer
+        (insert markdown)
+        (markdown-standalone output title))
+      (with-current-buffer output
+        (write-region nil nil file nil 'silent))
+      (kill-buffer output)
+      (call-process "open" nil 0 nil "-a" "Firefox" file)))
 
   ;; See https://github.com/xenodium/shell-maker/pull/44.
   (defun my-shell-maker-search-history ()
