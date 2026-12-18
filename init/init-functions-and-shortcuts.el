@@ -699,5 +699,41 @@ into one."
      (file-notify-rm-watch key))
    file-notify-descriptors))
 
+;; Mode for free association.
+(defvar-local freewrite--cookie nil)
+(defvar-local freewrite--overlay nil)
+
+(defun freewrite--show-word-at-point ()
+  "Keep the word at point visible while the rest is hidden.
+A word is any run of non-whitespace, so punctuation such as \"it's\" or
+\"end.\" stays visible too."
+  (let ((beg (save-excursion (skip-chars-backward "^ \t\n") (point)))
+        (end (save-excursion (skip-chars-forward "^ \t\n") (point))))
+    (if (= beg end)
+        (delete-overlay freewrite--overlay)
+      (move-overlay freewrite--overlay beg end)
+      ;; `face-attribute' ignores buffer-local remapping, so this is the
+      ;; real foreground, kept in sync with theme changes.
+      (overlay-put freewrite--overlay 'face
+                   `(:foreground ,(face-attribute 'default :foreground))))))
+
+(define-minor-mode freewrite-hide-mode
+  "Hide buffer text while free writing, except the word at point."
+  :lighter " Hide"
+  (if freewrite-hide-mode
+      (progn
+        (setq freewrite--cookie
+              (face-remap-add-relative
+               'default :foreground (face-attribute 'default :background)))
+        (setq freewrite--overlay (make-overlay (point) (point)))
+        (overlay-put freewrite--overlay 'priority 1000)
+        (add-hook 'post-command-hook #'freewrite--show-word-at-point nil t)
+        (freewrite--show-word-at-point))
+    (face-remap-remove-relative freewrite--cookie)
+    (remove-hook 'post-command-hook #'freewrite--show-word-at-point t)
+    (when freewrite--overlay
+      (delete-overlay freewrite--overlay)
+      (setq freewrite--overlay nil))))
+
 (provide 'init-functions-and-shortcuts)
 ;;; init-functions-and-shortcuts.el ends here
